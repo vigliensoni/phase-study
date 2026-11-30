@@ -86,6 +86,16 @@
   // rather than falling back to another speaker in the room.
   const sinkKey = s => (typeof s === 'string' ? s : 'none');
   async function setOutput(device, channels) {
+    // Plain http://<lan-ip> is not a secure context, so mediaDevices / setSinkId are unavailable.
+    // Default-output channel routing (wire) still works; picking a non-default speaker cannot.
+    if (!navigator.mediaDevices || typeof ctx.setSinkId !== 'function') {
+      const wireErr = wire(channels);
+      return {
+        playingTo: null,
+        channels: ctx.destination.maxChannelCount,
+        error: device ? 'speaker selection needs https:// or localhost' : wireErr,
+      };
+    }
     const outs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audiooutput');
     const dev = device ? outs.find(d => d.label === device) : null;
     const target = !device ? '' : dev ? dev.deviceId : { type: 'none' };
