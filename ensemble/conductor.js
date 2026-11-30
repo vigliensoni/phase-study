@@ -30,7 +30,6 @@ let S = {
   link: null,   // the link it was loaded from
   muted: [], // groups silenced from the timeline (click a group's letter)
 };
-let adoptedRetained = false; // after a reload, pick up where the room was
 let durations = {};          // sound URL → seconds (one-shots on the timeline)
 const missing = new Set();   // sound URLs whose file couldn't be loaded
 let comp = compileScore(S.score);
@@ -49,7 +48,8 @@ const awakeIds = () => [...roster.entries()].filter(([, p]) => awake(p))
   .sort((a, b) => a[1].first - b[1].first).map(e => e[0]);
 
 // ── Broker ────────────────────────────────────────────────────────────────────
-const client = connectBroker('cond-' + randomId());
+const me = 'cond-' + randomId();
+const client = connectBroker(me);
 
 client.on('connect', () => {
   setNet('ONLINE', true);
@@ -76,20 +76,22 @@ client.on('message', (topic, buf) => {
     if (!prev) ensureAssigned();
     return;
   }
-  if (topic === T.state && !adoptedRetained) {
-    adoptedRetained = true;
-    if (m.v === 2 && m.epoch) {
-      S = { ...S, ...m };
-      comp = compileScore(S.score);
-      loadDurations(comp.sounds.map(scoreURL));
-      refreshUI();
-    }
+  // The room's state, whoever changed it last: the retained one after a
+  // reload, or another conductor page in the room. Every conductor follows it,
+  // so none of them ever sends the phones an old piece (a stopped one, say)
+  // when it next publishes, e.g. to deal in a phone that joins.
+  if (topic === T.state) {
+    if (m.v !== 2 || m.from === me) return;
+    const { from, ...state } = m;
+    S = { ...S, ...state };
+    comp = compileScore(S.score);
+    loadDurations(comp.sounds.map(scoreURL));
+    refreshUI();
   }
 });
 
 function publishState() {
-  adoptedRetained = true; // our own actions win from now on
-  client.publish(T.state, JSON.stringify(S), { retain: true, qos: 1 });
+  client.publish(T.state, JSON.stringify({ ...S, from: me }), { retain: true, qos: 1 });
   refreshUI();
 }
 

@@ -10,7 +10,8 @@
 // then quits with 0 (all passed) or 1.
 // ═══════════════════════════════════════════════════════════════════════════════
 
-const { app } = require('electron');
+const { app, BrowserWindow } = require('electron');
+const { SAFE_PREFS } = require('./guard');
 const fs = require('fs');
 const path = require('path');
 
@@ -83,9 +84,15 @@ async function run({ conductor, panel, phones, snapshot }) {
   }
 
   // Errors in the panel would otherwise go unseen
-  panel.webContents.on('console-message', ({ level, message, lineNumber, sourceId }) => {
-    if (level === 'error') console.log(`      panel error: ${message} (${String(sourceId).split('/').pop()}:${lineNumber})`);
+  const logErrors = (wc, who) => wc.on('console-message', ({ level, message, lineNumber, sourceId }) => {
+    if (level === 'error') console.log(`      ${who} error: ${message} (${String(sourceId).split('/').pop()}:${lineNumber})`);
   });
+  logErrors(panel.webContents, 'panel');
+  logErrors(conductor.webContents, 'conductor');
+  const watched = new WeakSet();
+  const watchPhones = setInterval(() => phones().forEach(p => {
+    if (!watched.has(p)) { watched.add(p); logErrors(p.wc, `client ${p.n}`); }
+  }), 200);
 
   try {
     const snap0 = snapshot();
@@ -133,6 +140,14 @@ async function run({ conductor, panel, phones, snapshot }) {
     }
     await shot('1-joined');
 
+    // A second conductor page in the room (the conductor open in a browser
+    // too, say), opened before Start: it must follow the piece, or it sends
+    // the phones a stopped one when it deals in a phone that joins later
+    const second = new BrowserWindow({ show: false, webPreferences: SAFE_PREFS });
+    await second.loadURL(conductor.webContents.getURL());
+    await until('the second conductor to connect', () => second.webContents.executeJavaScript('client.connected'), 20000);
+    await sleep(1000);
+
     // ── Playing ───────────────────────────────────────────────────────────────
     // A short piece where every group plays from the start, if there is one
     await conduct(`(() => { const s = document.getElementById('scoreSel');
@@ -144,6 +159,8 @@ async function run({ conductor, panel, phones, snapshot }) {
     check('Space in the panel starts the conductor', true);
     await until('the clients to play', () => snaps().every(p => p.status === 'PLAYING'), 10000);
     check('every client is playing', true);
+    await until('the second conductor to follow', () => second.webContents.executeJavaScript('S.playing'), 5000).catch(() => {});
+    check('a second conductor in the room follows the piece', await second.webContents.executeJavaScript('S.playing && S.epoch') === await conduct('S.epoch'));
     // Some groups come in later in the piece: each client must be heard at some point
     const heard = phones().map(() => 0);
     for (let t = 0; t < 25000 && !heard.every(v => v > 0.01); t += 1500) (await levels()).forEach((v, k) => { heard[k] = Math.max(heard[k], v); });
@@ -166,6 +183,20 @@ async function run({ conductor, panel, phones, snapshot }) {
     check('solo and mute never restart the piece', (await conduct('S.epoch')) === epoch && (await conduct('S.playing')));
     await shot('2-playing');
 
+    // ── A client joining mid-piece ────────────────────────────────────────────
+    const playing = phones();
+    await click('#more');
+    await until('the new client to join and sync', () => phones().length === COUNT + 1 && snaps().every(p => p.joined && p.synced), 30000);
+    await until('the conductor to list it', async () => (await conduct('awakeIds().length')) >= COUNT + 1, 20000);
+    await sleep(3000);
+    const statuses = () => playing.map(p => p.snapshot().status).join(' · ');
+    check('a client joining mid-piece leaves the piece playing',
+      (await conduct('S.playing')) && (await conduct('S.epoch')) === epoch, `playing ${await conduct('S.playing')}`);
+    check('the clients already playing keep playing', playing.every(p => p.snapshot().status === 'PLAYING'), statuses());
+    await until('the new client to play', () => snaps().every(p => p.status === 'PLAYING'), 10000).catch(() => {});
+    check('the new client plays too', snaps().every(p => p.status === 'PLAYING'), snaps().map(p => p.status).join(' · '));
+    second.destroy();
+
     await space();
     await until('the piece to stop', async () => !(await conduct('S.playing')), 5000);
     check('Space again stops it', true);
@@ -174,6 +205,7 @@ async function run({ conductor, panel, phones, snapshot }) {
     const first = phones()[0];
     await click(`.card[data-n="2"] .sm-btn[title^="Remove"]`).catch(async () => inPanel('sim.remove([2])'));
     await until('client 2 to go', () => !phones().some(p => p.n === 2), 5000);
+    if (phones().length > COUNT - 1) await inPanel(`sim.setCount(${COUNT - 1})`); // the one that joined mid-piece
     check('removing a client leaves the others as they are', phones()[0] === first);
     await click('#more');
     await until('a client to be added', () => phones().some(p => p.n === 2), 5000);
@@ -188,6 +220,7 @@ async function run({ conductor, panel, phones, snapshot }) {
 
   const failed = results.filter(ok => !ok).length;
   console.log(`\n${results.length - failed} passed, ${failed} failed`);
+  clearInterval(watchPhones);
   app.exit(failed ? 1 : 0);
 }
 
