@@ -38,5 +38,9 @@
       "target": "AppImage",
       "category": "Audio"
     }
+  },
+  "dependencies": {
+    "npm": "^12.2.3",
+    "start": "^5.1.0"
   }
 }

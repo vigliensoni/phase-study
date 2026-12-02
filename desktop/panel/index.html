@@ -25,10 +25,36 @@
   <div class="tools">
     <span class="pill" id="roomPill" title="The room on the site's broker"><span class="dot" id="netDot"></span>Room <b id="room">—</b></span>
     <button class="chip-btn" id="newRoom" title="Start a fresh room on this server" disabled>New room</button>
+    <button class="chip-btn" id="saveSetup" title="Save this setup" disabled>Save</button>
+    <button class="chip-btn" id="viewSaved" title="Load a saved setup">View saved</button>
     <button class="pill" id="toggleConductor" aria-pressed="true" title="Show or hide the conductor">Conductor</button>
   </div>
 </header>
 <p class="link-err bad" id="linkErr" hidden></p>
+
+<dialog class="setup-dialog" id="saveDialog">
+  <form id="saveForm">
+    <h2>Save setup</h2>
+    <label for="setupName">Setup name</label>
+    <input id="setupName" maxlength="60" required autocomplete="off">
+    <p class="bad dialog-error" id="saveError" hidden></p>
+    <div class="dialog-actions">
+      <button class="chip-btn" id="cancelSave" type="button">Cancel</button>
+      <button class="chip-btn primary" type="submit">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="setup-dialog" id="savedDialog">
+  <section>
+    <h2>Saved setups</h2>
+    <div class="setup-list" id="setupList"></div>
+    <p class="bad dialog-error" id="savedError" hidden></p>
+    <div class="dialog-actions">
+      <button class="chip-btn" id="closeSaved" type="button">Close</button>
+    </div>
+  </section>
+</dialog>
 
 <div class="main">
   <!-- ── Workspace: the clients ─────────────────────────────────────────────── -->

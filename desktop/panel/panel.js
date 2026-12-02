@@ -219,6 +219,7 @@ function update() {
   if (document.activeElement !== $('link') && !linkEdited) $('link').value = snap.cfg.link;
   $('room').textContent = snap.room || '—';
   $('newRoom').disabled = !snap.site || creatingRoom;
+  $('saveSetup').disabled = !snap.site;
   const online = !!(C && C.online);
   $('netDot').className = 'dot ' + (!snap.site ? '' : online ? 'ok' : 'wait');
   $('roomPill').title = !snap.site ? 'No server link yet'
@@ -299,9 +300,33 @@ function update() {
 // slot this layout keeps for it
 // ═══════════════════════════════════════════════════════════════════════════════
 let conductorShown = true;
+let setupDialogOpen = false;
 function placeConductor() {
+  if (setupDialogOpen) {
+    sim.conductorSlot(null);
+    return;
+  }
   const r = $('conductorSlot').getBoundingClientRect();
-  sim.conductorSlot(conductorShown ? { x: r.left, y: r.top, width: r.width, height: r.height } : null);
+  const top = Math.max(r.top, document.querySelector('.toolbar').getBoundingClientRect().bottom);
+  const height = r.bottom - top;
+  sim.conductorSlot(conductorShown && height >= 50
+    ? { x: r.left, y: top, width: r.width, height }
+    : null);
+}
+async function openSetupDialog(dialog) {
+  setupDialogOpen = true;
+  try {
+    await sim.conductorSlot(null);
+    dialog.showModal();
+  } catch (e) {
+    setupDialogOpen = false;
+    placeConductor();
+    throw e;
+  }
+}
+function restoreConductorAfterDialog() {
+  setupDialogOpen = false;
+  placeConductor();
 }
 new ResizeObserver(placeConductor).observe($('conductorSlot'));
 new ResizeObserver(placeConductor).observe(document.body);
@@ -365,6 +390,82 @@ $('newRoom').addEventListener('click', async () => {
     $('newRoom').disabled = !snap || !snap.site;
   }
 });
+
+$('saveSetup').addEventListener('click', async () => {
+  $('saveError').hidden = true;
+  $('setupName').value = '';
+  try {
+    await openSetupDialog($('saveDialog'));
+  } catch (e) {
+    $('linkErr').textContent = e.message.replace(/^.*Error: /, '');
+    $('linkErr').hidden = false;
+    return;
+  }
+  $('setupName').focus();
+});
+$('saveDialog').addEventListener('close', restoreConductorAfterDialog);
+$('savedDialog').addEventListener('close', restoreConductorAfterDialog);
+$('cancelSave').addEventListener('click', () => $('saveDialog').close());
+$('saveForm').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const name = $('setupName').value.trim();
+  const error = $('saveError');
+  error.hidden = true;
+  try {
+    const names = await sim.savedSetups();
+    const exists = names.some(saved => saved.toLowerCase() === name.toLowerCase());
+    if (exists && !window.confirm(`Replace the saved setup "${name}"?`)) return;
+    await sim.saveSetup(name);
+    $('saveDialog').close();
+  } catch (e) {
+    error.textContent = e.message.replace(/^.*Error: /, '');
+    error.hidden = false;
+  }
+});
+
+$('viewSaved').addEventListener('click', async () => {
+  const list = $('setupList');
+  const error = $('savedError');
+  error.hidden = true;
+  list.replaceChildren();
+  try {
+    await openSetupDialog($('savedDialog'));
+  } catch (e) {
+    $('linkErr').textContent = e.message.replace(/^.*Error: /, '');
+    $('linkErr').hidden = false;
+    return;
+  }
+  try {
+    const names = await sim.savedSetups();
+    if (!names.length) {
+      list.append(el('p', { class: 'hint', textContent: 'No saved setups yet.' }));
+    } else {
+      for (const name of names) {
+        list.append(el('button', {
+          class: 'setup-item',
+          type: 'button',
+          textContent: name,
+          onclick: async () => {
+            error.hidden = true;
+            try {
+              await sim.applySetup(name);
+              linkEdited = false;
+              $('link').blur();
+              $('savedDialog').close();
+            } catch (e) {
+              error.textContent = e.message.replace(/^.*Error: /, '');
+              error.hidden = false;
+            }
+          },
+        }));
+      }
+    }
+  } catch (e) {
+    error.textContent = e.message.replace(/^.*Error: /, '');
+    error.hidden = false;
+  }
+});
+$('closeSaved').addEventListener('click', () => $('savedDialog').close());
 
 // Space: the conductor's Start / Stop. Not while typing in a field or using a menu.
 const TYPING = 'input:not([type=range]):not([type=checkbox]):not([type=radio]), textarea, select, [contenteditable]';

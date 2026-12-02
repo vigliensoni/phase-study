@@ -97,6 +97,7 @@ input, select { user-select: text; }
 .bad { color: var(--bad); }
 /* ── Toolbar: a floating capsule ──────────────────────────────────────────── */
 .toolbar {
+  position: relative; z-index: 2;
   flex: none;
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 16px;
   margin: 10px 10px 0; padding: 8px 10px 8px 20px;
@@ -138,6 +139,33 @@ button.pill:hover { background: var(--fill-hover); color: var(--fg); }
 .dot.ok { background: var(--ok); }
 .dot.wait { background: var(--mute); }
 .dot.off { background: var(--bad); }
+
+.setup-dialog {
+  width: min(420px, calc(100vw - 32px));
+  max-height: min(75vh, 560px);
+  margin: auto;
+  padding: 22px;
+  border: 0;
+  border-radius: var(--r-xl);
+  color: var(--fg);
+  background: var(--menu-bg);
+  box-shadow: var(--shadow);
+}
+.setup-dialog::backdrop { background: rgba(0, 0, 0, 0.48); }
+.setup-dialog h2 { font-size: 17px; font-weight: 500; margin-bottom: 14px; }
+.setup-dialog label { display: block; color: var(--mid); margin-bottom: 6px; }
+.setup-dialog input {
+  width: 100%; height: 36px; padding: 0 11px; border: 0; border-radius: var(--r-m);
+  background: var(--fill); color: var(--fg);
+}
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.dialog-error { margin-top: 10px; }
+.setup-list { display: grid; gap: 7px; max-height: 48vh; overflow-y: auto; }
+.setup-item {
+  padding: 11px 13px; border-radius: var(--r-m); text-align: left;
+  color: var(--fg); background: var(--fill);
+}
+.setup-item:hover { background: var(--fill-hover); }
 
 /* ── Layout ───────────────────────────────────────────────────────────────── */
 .main { flex: 1; min-height: 0; display: flex; }

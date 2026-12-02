@@ -162,7 +162,6 @@ function removeClient(n) {
 function setCount(count) {
   count = Math.max(0, Math.min(MAX_CLIENTS, count | 0));
   cfg.count = count;
-  saveConfig();
   if (!site) return;
   while (phones.size > count) removeClient(Math.max(...phones.keys()));
   for (let n = 1; phones.size < count; n++) if (!phones.has(n)) addClient(n);
@@ -184,7 +183,28 @@ function load(link) {
   ownRoom = site.room || newRoom();
   cfg.link = String(link).trim();
   cfg.room = site.room || ownRoom;
-  saveConfig();
+  reloadRoom();
+}
+
+function applyPreset(name) {
+  const preset = config.getPreset(name);
+  const parsed = parseLink(preset.link);
+  const savedRoom = /^[A-Z2-9]{4}$/.test(preset.room) ? preset.room : newRoom();
+  const outputs = {};
+  if (preset.outputs && typeof preset.outputs === 'object' && !Array.isArray(preset.outputs)) {
+    for (const [n, output] of Object.entries(preset.outputs)) {
+      if (/^[1-9]\d*$/.test(n) && +n <= MAX_CLIENTS) outputs[n] = cleanOutput(output);
+    }
+  }
+  site = parsed;
+  ownRoom = parsed.room || savedRoom;
+  cfg = {
+    ...config.load(),
+    link: preset.link,
+    room: parsed.room || savedRoom,
+    count: Math.max(0, Math.min(MAX_CLIENTS, Number(preset.count) | 0)),
+    outputs,
+  };
   reloadRoom();
 }
 
@@ -198,7 +218,6 @@ function startNewRoom() {
   const link = new URL(cfg.link);
   link.searchParams.set('room', code);
   cfg.link = link.toString();
-  saveConfig();
   reloadRoom();
   return code;
 }
@@ -242,8 +261,6 @@ const snapshot = () => ({
   phones: numbers().map(n => phones.get(n).snapshot()),
 });
 
-function saveConfig() { if (!SMOKE) config.save(cfg); }
-
 // ═══════════════════════════════════════════════════════════════════════════════
 // PANEL → MAIN (see preload.js for the other side)
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -270,15 +287,23 @@ function registerIPC() {
   handle('snapshot', snapshot);
   handle('link', link => load(link));
   handle('new-room', () => startNewRoom());
+  handle('saved-setups', () => config.listPresets());
+  handle('save-setup', name => config.savePreset(name, {
+    link: cfg.link,
+    room: room(),
+    count: cfg.count,
+    outputs: cfg.outputs,
+  }));
+  handle('apply-setup', name => applyPreset(name));
   handle('count', n => setCount(n));
-  handle('remove', ns => { list(ns).forEach(removeClient); cfg.count = phones.size; saveConfig(); });
+  handle('remove', ns => { list(ns).forEach(removeClient); cfg.count = phones.size; });
 
   // { client number: { device, channels } }
   handle('outputs', map => Promise.all(Object.entries(map || {}).map(([n, o]) => {
     o = cleanOutput(o);
     if (o.device || o.channels) cfg.outputs[n] = o; else delete cfg.outputs[n];
     return phone(n) && phone(n).setOutput(o);
-  })).then(saveConfig));
+  })));
 
   // A device appeared or went away: route every client again
   handle('devices-changed', () => Promise.all([...phones.values()].map(p => p.route())));
@@ -297,7 +322,6 @@ function registerIPC() {
   handle('conductor-slot', rect => placeConductor(rect));
   handle('conductor-layout', ({ shown, width }) => {
     cfg.conductor = { shown: !!shown, width: Math.max(360, Math.min(1400, width | 0)) };
-    saveConfig();
   });
 }
 
@@ -313,7 +337,7 @@ app.whenReady().then(async () => {
     cfg.room = site && site.room ? site.room : ownRoom;
   } catch (e) {
     site = null;
-    console.error('Could not restore the saved server link:', e.message);
+    console.error('Could not load the server link:', e.message);
   }
   prepareSession(session.defaultSession); // the conductor's and the panel's
   registerIPC();
@@ -330,10 +354,6 @@ app.on('will-quit', () => {
   quitting = true;
   for (const p of phones.values()) p.destroy();
   phones.clear();
-  if (!SMOKE) {
-    saveConfig();
-    config.flush();
-  }
 });
 
 app.on('window-all-closed', () => app.quit());
